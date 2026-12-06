@@ -44,9 +44,9 @@ export function ForgotPasswordPage() {
         {success ? (
           <div className="space-y-6 text-center">
             <div className="rounded-xl bg-primary-50 p-4 text-sm text-primary-800">
-              <p className="font-semibold">¡Correo enviado!</p>
+              <p className="font-semibold">Revisá tu correo</p>
               <p className="mt-1">
-                Te enviamos un enlace para restablecer tu contraseña. Revisá también tu carpeta de spam.
+                Si el correo está registrado, te enviamos un enlace para restablecer tu contraseña. Revisá también tu carpeta de spam.
               </p>
             </div>
             <Link

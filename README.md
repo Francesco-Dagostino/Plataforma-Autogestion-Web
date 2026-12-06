@@ -4,6 +4,10 @@
 
 <br />
 
+> Qué cambió en el plan legal (recibo de sueldo, licencias, aguinaldo y fichaje con QR), cómo se probó y cómo desplegarlo: ver [`CAMBIOS-PLAN-LEGAL.md`](CAMBIOS-PLAN-LEGAL.md).
+
+<br />
+
 ## ✨ Características
 
 **Empleado**
