@@ -3,12 +3,11 @@ import { Link } from 'react-router-dom'
 import { Sidebar } from '../components/layout/Sidebar'
 import { Card } from '../components/ui/Card'
 import { getCurrentUser } from '../features/auth/authService'
-import { getMyEstimate } from '../features/liquidations/liquidationService'
 import { getMyWorkdays } from '../features/workdays/workdayService'
+import { getMyVacationBalance } from '../features/licencias/licenciaService'
+import { SaldoVacacionesCard } from '../components/licencias/SaldoVacacionesCard'
 import { useToast } from '../context/ToastContext'
 import { getArgentinaToday, getWorkdayDateString } from '../features/workdays/workdayDate'
-
-const formatAmount = (value) => Number(value ?? 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })
 
 function isToday(value) {
   return getWorkdayDateString(value) === getArgentinaToday()
@@ -24,20 +23,22 @@ function getWeekStart(date = getArgentinaToday()) {
 export function HomePage() {
   const [user, setUser] = useState(null)
   const [workdays, setWorkdays] = useState([])
+  const [saldo, setSaldo] = useState(null)
   const { toast } = useToast()
-  const [estimate, setEstimate] = useState(null)
 
   useEffect(() => {
     Promise.all([getCurrentUser(), getMyWorkdays()])
       .then(([currentUser, myWorkdays]) => {
         setUser(currentUser)
         setWorkdays(myWorkdays ?? [])
-        const today = getArgentinaToday()
-        return getMyEstimate({ userId: currentUser.id, month: today.slice(5, 7), year: today.slice(0, 4) })
       })
-      .then((result) => setEstimate(result))
       .catch((loadError) => toast.error(loadError.message || 'No se pudo cargar el resumen.'))
   }, [toast])
+
+  // El saldo de vacaciones se pide aparte: si falla, el resto del resumen se sigue viendo.
+  useEffect(() => {
+    getMyVacationBalance().then(setSaldo).catch(() => setSaldo(null))
+  }, [])
 
   const todayHours = workdays
     .filter((item) => isToday(item.dateEntry) && item.estado !== 'Desaprobada')
@@ -72,7 +73,7 @@ export function HomePage() {
             <Link to="/mis-horas" className="rounded-xl bg-primary-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-primary-700">+ Registrar horas</Link>
           </div>
 
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-5 md:grid-cols-3">
             <Card>
               <p className="text-sm font-medium text-slate-500">Horas de hoy</p>
               <p className="mt-3 text-4xl font-bold">{todayHours}<span className="ml-1 text-lg text-slate-400">h</span></p>
@@ -84,16 +85,13 @@ export function HomePage() {
               <p className="mt-2 text-sm text-slate-500">Aprobadas y pendientes</p>
             </Card>
             <Card>
-              <p className="text-sm font-medium text-slate-500">Sueldo estimado del mes</p>
-              <p className="mt-3 text-4xl font-bold">{formatAmount(estimate?.montoAcumulado)}</p>
-              <p className="mt-2 text-sm text-slate-500">{estimate?.totalHoras ?? 0} h · incluye jornadas pendientes</p>
-            </Card>
-            <Card>
               <p className="text-sm font-medium text-slate-500">Pendientes de aprobación</p>
               <p className="mt-3 text-4xl font-bold">{pendingCount}</p>
               <p className="mt-2 text-sm text-slate-500">Jornadas esperando revisión</p>
             </Card>
           </div>
+
+          <div className="mt-5"><SaldoVacacionesCard saldo={saldo} /></div>
 
           <Card className="mt-5 flex flex-wrap items-center justify-between gap-4">
             <div>

@@ -8,6 +8,7 @@ import { PublicRoute } from './PublicRoute'
 import { ProfilePage } from '../pages/ProfilePage'
 import { MyWorkdaysPage } from '../pages/MyWorkdaysPage'
 import { MyLiquidationsPage } from '../pages/MyLiquidationsPage'
+import { MyLicensesPage } from '../pages/MyLicensesPage'
 
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage'
 import { ResetPasswordPage } from '../pages/ResetPasswordPage'
@@ -22,10 +23,14 @@ export function AppRoutes() {
       <Route path="/inicio" element={<ProtectedRoute allowedRoles={['Empleado']}><HomePage /></ProtectedRoute>} />
       <Route path="/mis-horas" element={<ProtectedRoute allowedRoles={['Empleado']}><MyWorkdaysPage /></ProtectedRoute>} />
       <Route path="/mis-liquidaciones" element={<ProtectedRoute allowedRoles={['Empleado']}><MyLiquidationsPage /></ProtectedRoute>} />
+      <Route path="/mis-licencias" element={<ProtectedRoute allowedRoles={['Empleado']}><MyLicensesPage /></ProtectedRoute>} />
       <Route path="/admin" element={<ProtectedRoute allowedRoles={['Admin']}><AdminDashboardPage /></ProtectedRoute>} />
       <Route path="/admin/empleados" element={<ProtectedRoute allowedRoles={['Admin']}><AdminDashboardPage section="empleados" /></ProtectedRoute>} />
       <Route path="/admin/liquidaciones" element={<ProtectedRoute allowedRoles={['Admin']}><AdminDashboardPage section="liquidaciones" /></ProtectedRoute>} />
+      <Route path="/admin/licencias" element={<ProtectedRoute allowedRoles={['Admin']}><AdminDashboardPage section="licencias" /></ProtectedRoute>} />
       <Route path="/admin/estadisticas" element={<ProtectedRoute allowedRoles={['Admin']}><AdminDashboardPage section="estadisticas" /></ProtectedRoute>} />
+      <Route path="/admin/cargos" element={<ProtectedRoute allowedRoles={['Admin']}><AdminDashboardPage section="cargos" /></ProtectedRoute>} />
+      <Route path="/admin/conceptos" element={<ProtectedRoute allowedRoles={['Admin']}><AdminDashboardPage section="conceptos" /></ProtectedRoute>} />
       <Route path="/admin/mi-empresa" element={<ProtectedRoute allowedRoles={['Admin']}><AdminDashboardPage section="miEmpresa" /></ProtectedRoute>} />
       <Route path="/admin/historial" element={<ProtectedRoute allowedRoles={['Admin']}><AdminHistoryOnlyPage /></ProtectedRoute>} />
       <Route path="/super-admin" element={<ProtectedRoute allowedRoles={['SuperAdmin']}><SuperAdminPage /></ProtectedRoute>} />

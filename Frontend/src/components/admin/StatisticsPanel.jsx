@@ -101,7 +101,7 @@ export function StatisticsPanel() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi label="Horas aprobadas" value={hours(data?.totalApprovedHours)} hint={`${employees.length} ${employees.length === 1 ? 'empleado' : 'empleados'} con jornadas`} />
         <Kpi label="Horas pendientes" value={hours(data?.totalPendingHours)} hint="Todavía sin aprobar o rechazar" />
-        <Kpi label="Costo estimado" value={money.format(data?.totalCost ?? 0)} hint={`Valor hora ${money.format(data?.hourlyRate ?? 0)}; feriados y fines de semana ${money.format(data?.holidayHourlyRate ?? 0)}`} />
+        <Kpi label="Haberes por horas" value={money.format(data?.totalCost ?? 0)} hint="Horas aprobadas × valor hora de cada jornada. Sin antigüedad, extras ni contribuciones: el neto sale del cierre" />
         <Kpi label="Tasa de aprobación" value={percent(data?.approvalRate)} hint={`${hours(data?.totalRejectedHours)} rechazadas`} />
       </div>
 
@@ -117,7 +117,7 @@ export function StatisticsPanel() {
 
           <Card>
             <h3 className="text-lg font-bold">Detalle por empleado</h3>
-            <p className="text-sm text-slate-500">Ordenado por horas aprobadas. El costo usa solo las horas aprobadas.</p>
+            <p className="text-sm text-slate-500">Ordenado por horas aprobadas. Los haberes por horas usan solo las horas aprobadas.</p>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[820px] text-left text-sm">
                 <thead className="border-b border-slate-200 text-xs text-slate-500">

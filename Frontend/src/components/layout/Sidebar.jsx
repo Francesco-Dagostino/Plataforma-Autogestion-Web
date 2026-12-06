@@ -6,7 +6,8 @@ import { ThemeToggle } from '../ThemeToggle'
 const employeeNavigation = [
   { label: 'Inicio', icon: 'home', path: '/inicio' },
   { label: 'Mis horas', icon: 'clock', path: '/mis-horas' },
-  { label: 'Liquidaciones', icon: 'receipt', path: '/mis-liquidaciones' },
+  { label: 'Mis recibos', icon: 'receipt', path: '/mis-liquidaciones' },
+  { label: 'Mis licencias', icon: 'calendar', path: '/mis-licencias' },
 ]
 
 function Icon({ name }) {
@@ -37,6 +38,18 @@ function Icon({ name }) {
         <path d="M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16" />
         <path d="M14 10h5a1 1 0 0 1 1 1v10" />
         <path d="M3 21h18M8 8h2M8 12h2M8 16h2" />
+      </>
+    ),
+    briefcase: (
+      <>
+        <rect x="3" y="7" width="18" height="13" rx="2" />
+        <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18" />
+      </>
+    ),
+    calendar: (
+      <>
+        <rect x="3" y="5" width="18" height="16" rx="2" />
+        <path d="M3 10h18M8 3v4M16 3v4" />
       </>
     ),
     chart: (

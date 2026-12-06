@@ -9,6 +9,7 @@ const adminNavigation = [
   { label: 'Aprobaciones', icon: 'home', path: '/admin' },
   { label: 'Empleados', icon: 'clock', path: '/admin/empleados' },
   { label: 'Liquidaciones', icon: 'receipt', path: '/admin/liquidaciones' },
+  { label: 'Licencias', icon: 'calendar', path: '/admin/licencias' },
   { label: 'Estadísticas', icon: 'chart', path: '/admin/estadisticas' },
   { label: 'Mi empresa', icon: 'building', path: '/admin/mi-empresa' },
 ]

@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Sidebar } from '../components/layout/Sidebar'
 import { NotificationBell } from '../components/NotificationBell'
-import { RateHistory } from '../components/admin/RateHistory'
+import { CargosPanel } from '../components/admin/CargosPanel'
+import { ConceptosPanel } from '../components/admin/ConceptosPanel'
+import { LicenciasPanel } from '../components/admin/LicenciasPanel'
+import { LiquidationSummaryTable } from '../components/admin/LiquidationSummaryTable'
 import { Pagination } from '../components/ui/Pagination'
 import { StatusSortSelect } from '../components/ui/StatusSortSelect'
 import { paginate } from '../features/pagination/paginate'
@@ -12,33 +15,62 @@ import { formatWorkdayDate } from '../features/workdays/workdayDate'
 import {
   approveWorkday,
   closeLiquidationMonth,
+  closeSac,
   createEmployee,
   deleteEmployee,
   downloadBankBatch,
   downloadLiquidationReceipts,
+  getCargos,
   getCompanyUsers,
   getMyCompany,
   getMonthlyClosure,
+  getSacClosure,
   getPendingWorkdays,
-  getRateHistory,
   getResolvedWorkdays,
   rejectWorkday,
   simulateLiquidation,
+  simulateSac,
   updateDailyLimit,
-  updateHolidayRate,
-  updateHourlyRate,
   updateEmployee,
   updateMyCompany,
 } from '../features/admin/adminService'
 
 const now = new Date()
-const emptyEmployee = { name: '', email: '', userName: '', password: '' }
+const emptyEmployee = { name: '', email: '', userName: '', password: '', cuil: '', fechaIngreso: '', idCargo: '', legajo: '', obraSocial: '' }
+const emptyCompany = { name: '', cuit: '', domicilio: '', actividadPrincipal: '', convenioColectivo: '', tipoEmpleador: '', lugarDePago: '', horasOrdinariasDia: '' }
+const emptyClosing = { fechaPago: '', fechaUltimoDeposito: '', periodoUltimoDeposito: '', bancoUltimoDeposito: '' }
+const companyLegalFields = {
+  domicilio: ['Domicilio', 200],
+  actividadPrincipal: ['Actividad principal', 150],
+  convenioColectivo: ['Convenio colectivo (ej. CCT 130/75 Comercio)', 150],
+  tipoEmpleador: ['Tipo de empleador', 100],
+  lugarDePago: ['Lugar de pago', 200],
+}
 const fieldClass = 'mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-normal normal-case text-slate-900'
 const date = (value) => formatWorkdayDate(value, { day: '2-digit', month: 'short' })
 const historyDate = (value) => formatWorkdayDate(value, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 const statusStyles = {
   Aprobada: 'bg-emerald-100 text-emerald-700',
   Desaprobada: 'bg-red-100 text-red-700',
+}
+
+// Convierte los campos del formulario al formato que espera la API (número y vacíos como null).
+function employeePayload(form) {
+  return { ...form, cuil: Number(form.cuil), idCargo: Number(form.idCargo), legajo: form.legajo.trim() || null, obraSocial: form.obraSocial.trim() || null }
+}
+
+// Datos laborales del empleado para el recibo: CUIL, ingreso, cargo, legajo y obra social.
+function EmployeeLaborFields({ form, setForm, cargos, inputClass, labelClass }) {
+  const set = (key, value) => setForm({ ...form, [key]: value })
+  return (
+    <>
+      <label className={labelClass}>CUIL<input required inputMode="numeric" pattern="[0-9]{11}" title="Ingresá los 11 dígitos del CUIL, sin guiones" value={form.cuil} onChange={(event) => set('cuil', event.target.value.replace(/\D/g, '').slice(0, 11))} className={inputClass} /></label>
+      <label className={labelClass}>Fecha de ingreso<input required type="date" value={form.fechaIngreso} onChange={(event) => set('fechaIngreso', event.target.value)} className={inputClass} /></label>
+      <label className={labelClass}>Cargo<select required value={form.idCargo} onChange={(event) => set('idCargo', event.target.value)} className={inputClass}><option value="">Elegí un cargo</option>{cargos.filter((cargo) => cargo.isActive || String(cargo.id) === String(form.idCargo)).map((cargo) => <option key={cargo.id} value={cargo.id}>{cargo.nombre}{cargo.categoria ? ` (${cargo.categoria})` : ''}</option>)}</select></label>
+      <label className={labelClass}>Legajo (opcional)<input maxLength={30} value={form.legajo} onChange={(event) => set('legajo', event.target.value)} className={inputClass} /></label>
+      <label className={labelClass}>Obra social (opcional)<input maxLength={100} value={form.obraSocial} onChange={(event) => set('obraSocial', event.target.value)} className={inputClass} /></label>
+    </>
+  )
 }
 
 function saveDownload(blob, filename) {
@@ -56,7 +88,10 @@ const sections = {
   aprobaciones: { label: 'Aprobaciones', title: 'Monitor de aprobación' },
   empleados: { label: 'Empleados', title: 'Gestión de empleados' },
   liquidaciones: { label: 'Liquidaciones', title: 'Liquidaciones de haberes' },
+  licencias: { label: 'Licencias', title: 'Licencias y vacaciones' },
   estadisticas: { label: 'Estadísticas', title: 'Estadísticas de horas y costos' },
+  cargos: { label: 'Cargos', title: 'Cargos y valor hora' },
+  conceptos: { label: 'Conceptos', title: 'Conceptos de liquidación' },
   miEmpresa: { label: 'Mi empresa', title: 'Datos de la empresa' },
 }
 
@@ -64,7 +99,10 @@ const adminNavigation = [
   { label: 'Aprobaciones', icon: 'home', path: '/admin' },
   { label: 'Empleados', icon: 'clock', path: '/admin/empleados' },
   { label: 'Liquidaciones', icon: 'receipt', path: '/admin/liquidaciones' },
+  { label: 'Licencias', icon: 'calendar', path: '/admin/licencias' },
   { label: 'Estadísticas', icon: 'chart', path: '/admin/estadisticas' },
+  { label: 'Cargos', icon: 'briefcase', path: '/admin/cargos' },
+  { label: 'Conceptos', icon: 'receipt', path: '/admin/conceptos' },
   { label: 'Mi empresa', icon: 'building', path: '/admin/mi-empresa' },
 ]
 
@@ -72,15 +110,12 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
   const current = sections[section] ?? sections.aprobaciones
   const [pending, setPending] = useState([])
   const [resolved, setResolved] = useState([])
-  const [hourlyRate, setHourlyRate] = useState('')
-  const [holidayRate, setHolidayRate] = useState('')
-  const [effectiveHolidayRate, setEffectiveHolidayRate] = useState(null)
-  const [rateHistory, setRateHistory] = useState([])
   const [historyPage, setHistoryPage] = useState(1)
   const [historySort, setHistorySort] = useState('recientes')
   const [dailyLimit, setDailyLimit] = useState('')
-  const [companyForm, setCompanyForm] = useState({ name: '', cuit: '' })
+  const [companyForm, setCompanyForm] = useState(emptyCompany)
   const [employees, setEmployees] = useState([])
+  const [cargos, setCargos] = useState([])
   const [employee, setEmployee] = useState(emptyEmployee)
   const [editingEmployee, setEditingEmployee] = useState(null)
   const [editForm, setEditForm] = useState(emptyEmployee)
@@ -94,6 +129,11 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
   const [showEmployeePassword, setShowEmployeePassword] = useState(false)
   const [total, setTotal] = useState(null)
   const [closedLiquidation, setClosedLiquidation] = useState(null)
+  const [closing, setClosing] = useState(emptyClosing)
+  // Mensual o aguinaldo (SAC): el SAC se elige por año y semestre en lugar de por mes.
+  const [liqMode, setLiqMode] = useState('mensual')
+  const [sacPeriod, setSacPeriod] = useState({ year: now.getFullYear(), semester: now.getMonth() < 6 ? 1 : 2 })
+  const isSac = liqMode === 'sac'
   const [downloadedReports, setDownloadedReports] = useState({ pdf: false, txt: false })
 
   async function load() {
@@ -104,10 +144,23 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
         setPending(pendingWorkdays ?? [])
         setResolved(resolvedWorkdays ?? [])
       }
-      if (section === 'empleados') setEmployees((await getCompanyUsers()) ?? [])
+      if (section === 'empleados') {
+        const [users, availableCargos] = await Promise.all([getCompanyUsers(), getCargos()])
+        setEmployees(users ?? [])
+        setCargos(availableCargos ?? [])
+      }
       if (section === 'miEmpresa') {
         const company = await getMyCompany()
-        setCompanyForm({ name: company.name ?? '', cuit: String(company.cuit ?? '') })
+        setCompanyForm({
+          name: company.name ?? '',
+          cuit: String(company.cuit ?? ''),
+          domicilio: company.domicilio ?? '',
+          actividadPrincipal: company.actividadPrincipal ?? '',
+          convenioColectivo: company.convenioColectivo ?? '',
+          tipoEmpleador: company.tipoEmpleador ?? '',
+          lugarDePago: company.lugarDePago ?? '',
+          horasOrdinariasDia: String(company.horasOrdinariasDia ?? ''),
+        })
         setDailyLimit(String(company.dailyHoursLimit ?? ''))
       }
     } catch (e) {
@@ -117,22 +170,10 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
     }
   }
 
-  function applyRates(company) {
-    setHourlyRate(String(company.parameterSystem ?? ''))
-    setHolidayRate(String(company.holidayHourlyRate ?? ''))
-    setEffectiveHolidayRate(company.effectiveHolidayRate ?? null)
-  }
-
-  // Vuelve a leer los valores vigentes y su historial después de un cambio.
-  async function refreshRates() {
-    applyRates(await getMyCompany())
-    setRateHistory((await getRateHistory()) ?? [])
-  }
-
   async function refreshLiquidation() {
     setLoadingData(true)
     try {
-      const closure = await getMonthlyClosure(period)
+      const closure = isSac ? await getSacClosure(sacPeriod) : await getMonthlyClosure(period)
       setClosedLiquidation(closure)
       setTotal(closure.total)
       setDownloadedReports({ pdf: false, txt: false })
@@ -141,7 +182,7 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
         setClosedLiquidation(null)
         setTotal(null)
         setDownloadedReports({ pdf: false, txt: false })
-        toast.info('No hay una liquidación cerrada para este período.')
+        toast.info(isSac ? 'No hay un SAC cerrado para este semestre.' : 'No hay una liquidación cerrada para este período.')
       } else {
         toast.error(requestError.message)
       }
@@ -157,15 +198,7 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
   }
 
   useEffect(() => {
-    if (section === 'liquidaciones') {
-      getMyCompany()
-        .then(applyRates)
-        .catch((e) => toast.error(e.message))
-      getRateHistory()
-        .then((items) => setRateHistory(items ?? []))
-        .catch((e) => toast.error(e.message))
-    }
-    if (section !== 'liquidaciones') load()
+    if (section !== 'liquidaciones' && section !== 'estadisticas' && section !== 'cargos' && section !== 'conceptos' && section !== 'licencias') load()
   }, [section])
 
   useEffect(() => {
@@ -174,7 +207,7 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
     setClosedLiquidation(null)
     setTotal(null)
     setDownloadedReports({ pdf: false, txt: false })
-  }, [section, period.month, period.year])
+  }, [section, period.month, period.year, liqMode, sacPeriod.year, sacPeriod.semester])
 
   async function approve(item) {
     setBusy(true)
@@ -215,7 +248,7 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
     event.preventDefault()
     setBusy(true)
     try {
-      const user = await createEmployee(employee)
+      const user = await createEmployee(employeePayload(employee))
       setEmployees((items) => [...items, user])
       setEmployee(emptyEmployee)
       setShowEmployeePassword(false)
@@ -229,14 +262,24 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
 
   function openEditEmployee(user) {
     setEditingEmployee(user)
-    setEditForm({ name: user.name ?? '', email: user.email ?? '', userName: user.userName ?? '', password: '' })
+    setEditForm({
+      name: user.name ?? '',
+      email: user.email ?? '',
+      userName: user.userName ?? '',
+      password: '',
+      cuil: user.cuil ? String(user.cuil) : '',
+      fechaIngreso: user.fechaIngreso ? String(user.fechaIngreso).slice(0, 10) : '',
+      idCargo: user.idCargo ? String(user.idCargo) : '',
+      legajo: user.legajo ?? '',
+      obraSocial: user.obraSocial ?? '',
+    })
   }
 
   async function saveEmployee(event) {
     event.preventDefault()
     setBusy(true)
     try {
-      await updateEmployee(editingEmployee.id, { ...editForm, password: editForm.password || null })
+      await updateEmployee(editingEmployee.id, { ...employeePayload(editForm), password: editForm.password || null })
       setEmployees((await getCompanyUsers()) ?? [])
       setEditingEmployee(null)
       toast.success('Empleado actualizado correctamente.')
@@ -265,22 +308,8 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
     event.preventDefault()
     setBusy(true)
     try {
-      await updateMyCompany({ name: companyForm.name.trim(), cuit: companyForm.cuit })
+      await updateMyCompany({ ...companyForm, name: companyForm.name.trim() })
       toast.success('Datos de la empresa actualizados.')
-    } catch (e) {
-      toast.error(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function saveHourlyRate(event) {
-    event.preventDefault()
-    setBusy(true)
-    try {
-      await updateHourlyRate(hourlyRate)
-      await refreshRates()
-      toast.success('Valor por hora actualizado.')
     } catch (e) {
       toast.error(e.message)
     } finally {
@@ -301,34 +330,32 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
     }
   }
 
-  async function saveHolidayRate(event, useDefault = false) {
-    event?.preventDefault()
-    setBusy(true)
-    try {
-      await updateHolidayRate(useDefault ? '' : holidayRate)
-      await refreshRates()
-      toast.success(useDefault ? 'Los feriados y fines de semana se pagan el doble.' : 'Valor por hora de feriados actualizado.')
-    } catch (e) {
-      toast.error(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function liquidate(close) {
+    // El recibo tiene que informar el último depósito de aportes: se valida antes de pedirle nada al servidor.
+    if (close && (!closing.fechaPago || !closing.fechaUltimoDeposito || !closing.periodoUltimoDeposito)) {
+      toast.error(`Para cerrar ${isSac ? 'el SAC' : 'el mes'} cargá la fecha de pago y la fecha y el período del último depósito de aportes.`)
+      return
+    }
     setBusy(true)
     try {
-      const result = close ? await closeLiquidationMonth(period) : await simulateLiquidation(period)
-      setTotal(close ? result.data?.total : result.total)
+      const result = isSac
+        ? (close ? await closeSac({ ...sacPeriod, ...closing }) : await simulateSac({ ...sacPeriod, ...closing }))
+        : (close ? await closeLiquidationMonth({ ...period, ...closing }) : await simulateLiquidation({ ...period, ...closing }))
+      setDownloadedReports({ pdf: false, txt: false })
       if (close) {
-        setDownloadedReports({ pdf: false, txt: false })
-        setClosedLiquidation({
-          liquidationId: result.data?.liquidacionId,
-          total: result.data?.total,
-          liquidationDate: result.data?.periodoLiquidado,
-        })
+        setTotal(result.data?.total)
+        try {
+          // Se vuelve a leer el cierre para mostrar la misma tabla (con conformidad) que al consultarlo.
+          setClosedLiquidation(isSac ? await getSacClosure(sacPeriod) : await getMonthlyClosure(period))
+        } catch {
+          setClosedLiquidation({ liquidationId: result.data?.liquidacionId, isClosed: true, total: result.data?.total, detalles: [] })
+        }
+      } else {
+        // Vista previa: mismo cuadro que el cierre, sin id de liquidación (no hay descargas).
+        setTotal(result.total)
+        setClosedLiquidation(result)
       }
-      toast.success(close ? (result.mensaje || 'Mes cerrado.') : 'Simulación generada.')
+      toast.success(close ? (result.mensaje || (isSac ? 'SAC cerrado.' : 'Mes cerrado.')) : 'Simulación generada.')
     } catch (e) {
       toast.error(e.message)
     } finally {
@@ -343,7 +370,7 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
       const file = kind === 'pdf'
         ? await downloadLiquidationReceipts(closedLiquidation.liquidationId)
         : await downloadBankBatch(closedLiquidation.liquidationId)
-      const periodName = `${period.year}-${String(period.month).padStart(2, '0')}`
+      const periodName = isSac ? `sac_${sacPeriod.year}-S${sacPeriod.semester}` : `${period.year}-${String(period.month).padStart(2, '0')}`
       saveDownload(file, kind === 'pdf' ? `recibos_${periodName}.pdf` : `lote_bancario_${periodName}.txt`)
       setDownloadedReports((reports) => ({ ...reports, [kind]: true }))
       toast.success(kind === 'pdf' ? 'Recibos descargados.' : 'Lote bancario descargado.')
@@ -399,13 +426,21 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
 
           {section === 'estadisticas' && <StatisticsPanel />}
 
+          {section === 'licencias' && <LicenciasPanel />}
+          {section === 'cargos' && <CargosPanel />}
+
+          {section === 'conceptos' && <ConceptosPanel />}
+
           {section === 'miEmpresa' && (
             <section className="max-w-2xl rounded-2xl bg-white p-5 border border-slate-200">
               <h2 className="text-2xl font-bold">Datos de la empresa</h2>
-              <p className="mt-1 text-sm text-slate-500">Editá el nombre y el CUIT de tu empresa.</p>
+              <p className="mt-1 text-sm text-slate-500">Editá el nombre, el CUIT y los datos legales de tu empresa.</p>
               <form onSubmit={saveCompany} className="mt-5 space-y-4">
                 <label className="block text-xs font-semibold text-slate-500">Nombre<input required maxLength={150} value={companyForm.name} onChange={(event) => setCompanyForm({ ...companyForm, name: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-normal normal-case text-slate-900" /></label>
                 <label className="block text-xs font-semibold text-slate-500">CUIT<input required inputMode="numeric" pattern="[0-9]{11}" title="Ingresá los 11 dígitos del CUIT, sin guiones" value={companyForm.cuit} onChange={(event) => setCompanyForm({ ...companyForm, cuit: event.target.value.replace(/\D/g, '').slice(0, 11) })} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-normal normal-case text-slate-900" /></label>
+                <div className="border-t border-slate-100 pt-4"><h3 className="text-lg font-bold">Datos legales para el recibo de sueldo</h3><p className="mt-1 text-sm text-slate-500">Aparecen en el recibo de cada empleado.</p></div>
+                <label className="block text-xs font-semibold text-slate-500">Horas ordinarias por día (lo que excede se liquida como hora extra)<input required type="number" min="1" max="24" step="0.5" value={companyForm.horasOrdinariasDia} onChange={(event) => setCompanyForm({ ...companyForm, horasOrdinariasDia: event.target.value })} className={fieldClass} /></label>
+                {Object.entries(companyLegalFields).map(([key, [label, max]]) => <label key={key} className="block text-xs font-semibold text-slate-500">{label}<input maxLength={max} value={companyForm[key]} onChange={(event) => setCompanyForm({ ...companyForm, [key]: event.target.value })} className={fieldClass} /></label>)}
                 <button disabled={busy || loadingData} className="rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? 'Guardando...' : 'Guardar cambios'}</button>
               </form>
 
@@ -420,36 +455,48 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
           {section === 'empleados' && (
             <section className="grid gap-5 xl:grid-cols-5">
               <div className="overflow-x-auto rounded-2xl bg-white p-5 border border-slate-200 xl:col-span-3"><h2 className="text-2xl font-bold">Empleados de la empresa</h2>
-                <table className="mt-4 w-full text-left text-sm"><thead className="border-b text-xs text-slate-500"><tr><th className="pb-3 font-medium">Nombre</th><th className="pb-3 font-medium">Usuario</th><th className="pb-3 font-medium">Correo</th><th className="pb-3 text-right font-medium">Acciones</th></tr></thead><tbody>{employees.length ? employees.map((user) => <tr key={user.id} className="border-b border-slate-100"><td className="py-3">{user.name}</td><td>{user.userName}</td><td>{user.email}</td><td className="py-3 text-right">{user.role === 'Empleado' && <><button type="button" disabled={busy} onClick={() => openEditEmployee(user)} className="mr-2 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Editar</button><button type="button" disabled={busy} onClick={() => setEmployeeToDelete(user)} className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">Eliminar</button></>}</td></tr>) : <tr><td colSpan={4} className="py-6 text-center text-slate-400">Todavía no hay empleados para mostrar.</td></tr>}</tbody></table>
+                <table className="mt-4 w-full text-left text-sm"><thead className="border-b text-xs text-slate-500"><tr><th className="pb-3 font-medium">Nombre</th><th className="pb-3 font-medium">Usuario</th><th className="pb-3 font-medium">Correo</th><th className="pb-3 font-medium">Cargo</th><th className="pb-3 text-right font-medium">Acciones</th></tr></thead><tbody>{employees.length ? employees.map((user) => <tr key={user.id} className="border-b border-slate-100"><td className="py-3">{user.name}</td><td>{user.userName}</td><td>{user.email}</td><td>{user.role === 'Empleado' ? (user.cargoNombre ?? <span className="text-amber-700">Sin cargo</span>) : ''}</td><td className="py-3 text-right">{user.role === 'Empleado' && <><button type="button" disabled={busy} onClick={() => openEditEmployee(user)} className="mr-2 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Editar</button><button type="button" disabled={busy} onClick={() => setEmployeeToDelete(user)} className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">Eliminar</button></>}</td></tr>) : <tr><td colSpan={5} className="py-6 text-center text-slate-400">Todavía no hay empleados para mostrar.</td></tr>}</tbody></table>
               </div>
               <form onSubmit={add} className="rounded-2xl bg-white p-5 border border-slate-200 xl:col-span-2"><h2 className="text-xl font-bold">Dar de alta empleado</h2>
                 {Object.entries({ name: ['Nombre', 'text'], email: ['Correo', 'email'], userName: ['Usuario', 'text'], password: ['Contraseña', 'password'] }).map(([key, [label, type]]) => <label key={key} className="mt-3 block text-xs font-semibold">{label}{key === 'password' ? <div className="relative mt-1"><input required minLength={6} type={showEmployeePassword ? 'text' : type} value={employee[key]} onChange={(event) => setEmployee({ ...employee, [key]: event.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-20" /><button type="button" onClick={() => setShowEmployeePassword((visible) => !visible)} aria-label={showEmployeePassword ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={showEmployeePassword} className="absolute inset-y-0 right-3 text-xs font-semibold text-primary-700 focus:outline-none focus-visible:underline focus-visible:underline-offset-4">{showEmployeePassword ? 'Ocultar' : 'Mostrar'}</button></div> : <input required type={type} value={employee[key]} onChange={(event) => setEmployee({ ...employee, [key]: event.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2" />}</label>)}
-                <button disabled={busy} className="mt-4 w-full rounded-xl bg-primary-600 py-3 text-sm font-semibold text-white disabled:opacity-50">Crear empleado</button>
+                <EmployeeLaborFields form={employee} setForm={setEmployee} cargos={cargos} inputClass="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2" labelClass="mt-3 block text-xs font-semibold" />
+                {cargos.length === 0 && <p className="mt-3 text-xs text-amber-700">Primero creá al menos un cargo en la sección Cargos.</p>}
+                <button disabled={busy || cargos.length === 0} className="mt-4 w-full rounded-xl bg-primary-600 py-3 text-sm font-semibold text-white disabled:opacity-50">Crear empleado</button>
               </form>
             </section>
           )}
 
           {section === 'liquidaciones' && (
             <section className="rounded-2xl bg-white p-5 border border-slate-200">
-              <h2 className="text-2xl font-bold">Liquidaciones de haberes</h2><p className="text-sm text-slate-500">Simulá o cerrá el mes con jornadas aprobadas.</p>
-              <form onSubmit={saveHourlyRate} className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <label className="text-xs font-semibold text-slate-500">Valor por hora (ARS)<input required type="number" min="0.01" max="999999" step="0.01" value={hourlyRate} onChange={(event) => setHourlyRate(event.target.value)} className="mt-1 block w-40 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case text-slate-900" /></label>
-                <button disabled={busy || loadingData} className="rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Guardar valor</button>
-              </form>
-              <form onSubmit={saveHolidayRate} className="mt-3 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <label className="text-xs font-semibold text-slate-500">Valor por hora en feriados y fines de semana (ARS)<input type="number" min="0.01" max="999999" step="0.01" value={holidayRate} onChange={(event) => setHolidayRate(event.target.value)} placeholder={effectiveHolidayRate ? `Doble: ${effectiveHolidayRate}` : 'Doble del valor hora'} className="mt-1 block w-60 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case text-slate-900" /></label>
-                <button disabled={busy || loadingData || !holidayRate} className="rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Guardar valor</button>
-                <button type="button" disabled={busy || loadingData || !holidayRate} onClick={() => saveHolidayRate(null, true)} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-white disabled:opacity-50">Usar el doble</button>
-                <p className="basis-full text-xs text-slate-500">{holidayRate ? 'Se paga este valor por hora trabajada en sábados, domingos y feriados.' : `Sin valor propio: sábados, domingos y feriados se pagan ${effectiveHolidayRate ? `$${effectiveHolidayRate}` : 'el doble'} por hora (el doble del valor hora).`}</p>
-              </form>
-              <RateHistory items={rateHistory} />
+              <h2 className="text-2xl font-bold">Liquidaciones de haberes</h2><p className="text-sm text-slate-500">Simulá o cerrá el mes con jornadas aprobadas: la simulación muestra un recibo por empleado sin guardar nada. El aguinaldo (SAC) es el 50% de la mejor remuneración mensual del semestre y se calcula sobre las mensuales ya cerradas. Cada jornada se paga con el valor hora del cargo del empleado vigente el día que la cargó (se configura en Cargos).</p>
               <div className="mt-4 flex flex-wrap gap-3">
-                <select aria-label="Mes" disabled={loadingData || busy} value={period.month} onChange={(event) => setPeriod({ ...period, month: Number(event.target.value) })} className="rounded-xl border p-2 disabled:opacity-50">{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Date(now.getFullYear(), index).toLocaleDateString('es-AR', { month: 'long' })}</option>)}</select>
-                <input aria-label="Año" type="number" disabled={loadingData || busy} value={period.year} onChange={(event) => setPeriod({ ...period, year: Number(event.target.value) })} className="w-24 rounded-xl border p-2 disabled:opacity-50" />
-                <button disabled={busy || loadingData} onClick={() => liquidate(false)} className="rounded-xl border border-primary-600 px-4 text-sm text-primary-700 disabled:opacity-50">Simular liquidación</button>
-                <button disabled={busy || loadingData} onClick={() => liquidate(true)} className="rounded-xl bg-primary-600 px-4 text-sm text-white disabled:opacity-50">Cerrar mes</button>
+                <select aria-label="Tipo de liquidación" disabled={loadingData || busy} value={liqMode} onChange={(event) => setLiqMode(event.target.value)} className="rounded-xl border p-2 disabled:opacity-50"><option value="mensual">Mensual</option><option value="sac">Aguinaldo (SAC)</option></select>
+                {isSac ? (
+                  <>
+                    <select aria-label="Semestre" disabled={loadingData || busy} value={sacPeriod.semester} onChange={(event) => setSacPeriod({ ...sacPeriod, semester: Number(event.target.value) })} className="rounded-xl border p-2 disabled:opacity-50"><option value={1}>1er semestre (ene a jun)</option><option value={2}>2do semestre (jul a dic)</option></select>
+                    <input aria-label="Año" type="number" disabled={loadingData || busy} value={sacPeriod.year} onChange={(event) => setSacPeriod({ ...sacPeriod, year: Number(event.target.value) })} className="w-24 rounded-xl border p-2 disabled:opacity-50" />
+                  </>
+                ) : (
+                  <>
+                    <select aria-label="Mes" disabled={loadingData || busy} value={period.month} onChange={(event) => setPeriod({ ...period, month: Number(event.target.value) })} className="rounded-xl border p-2 disabled:opacity-50">{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Date(now.getFullYear(), index).toLocaleDateString('es-AR', { month: 'long' })}</option>)}</select>
+                    <input aria-label="Año" type="number" disabled={loadingData || busy} value={period.year} onChange={(event) => setPeriod({ ...period, year: Number(event.target.value) })} className="w-24 rounded-xl border p-2 disabled:opacity-50" />
+                  </>
+                )}
+                <button disabled={busy || loadingData} onClick={() => liquidate(false)} className="rounded-xl border border-primary-600 px-4 text-sm text-primary-700 disabled:opacity-50">{isSac ? 'Simular SAC' : 'Simular liquidación'}</button>
+                <button disabled={busy || loadingData} onClick={() => liquidate(true)} className="rounded-xl bg-primary-600 px-4 text-sm text-white disabled:opacity-50">{isSac ? 'Cerrar SAC' : 'Cerrar mes'}</button>
                 <button disabled={busy || loadingData} onClick={refreshLiquidation} className="rounded-xl border border-slate-300 px-4 text-sm text-slate-700 disabled:opacity-50">{loadingData ? 'Consultando...' : 'Consultar'}</button>
               </div>
+              <fieldset disabled={busy || loadingData} className="mt-4 rounded-xl border border-slate-200 p-4">
+                <legend className="px-1 text-xs font-semibold text-slate-500">Datos para el recibo</legend>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="block text-xs font-semibold text-slate-500">Fecha de pago<input type="date" value={closing.fechaPago} onChange={(event) => setClosing({ ...closing, fechaPago: event.target.value })} className={fieldClass} /></label>
+                  <label className="block text-xs font-semibold text-slate-500">Último depósito de aportes: fecha<input type="date" value={closing.fechaUltimoDeposito} onChange={(event) => setClosing({ ...closing, fechaUltimoDeposito: event.target.value })} className={fieldClass} /></label>
+                  <label className="block text-xs font-semibold text-slate-500">Período depositado<input type="month" value={closing.periodoUltimoDeposito} onChange={(event) => setClosing({ ...closing, periodoUltimoDeposito: event.target.value })} className={fieldClass} /></label>
+                  <label className="block text-xs font-semibold text-slate-500">Banco (opcional)<input maxLength={100} value={closing.bancoUltimoDeposito} onChange={(event) => setClosing({ ...closing, bancoUltimoDeposito: event.target.value })} className={fieldClass} /></label>
+                </div>
+                <p className="mt-2 text-xs text-slate-500">La fecha de pago y la fecha y el período del último depósito son obligatorios para cerrar el mes: se imprimen en cada recibo (art. 12 Decreto-Ley 17.250/67).</p>
+              </fieldset>
+              {closedLiquidation?.detalles?.length > 0 && <LiquidationSummaryTable liquidation={closedLiquidation} />}
               {total !== null && !downloadedReports.pdf && !downloadedReports.txt && <p className="mt-4 rounded-xl bg-slate-50 p-4 font-bold">Total calculado: ${total}</p>}
               {closedLiquidation?.liquidationId && (!downloadedReports.pdf || !downloadedReports.txt) && (
                 <div className="mt-5 rounded-xl border border-primary-100 bg-primary-50 p-4">
@@ -468,11 +515,12 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
 
       {editingEmployee && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form onSubmit={saveEmployee} role="dialog" aria-modal="true" aria-labelledby="edit-employee-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+          <form onSubmit={saveEmployee} role="dialog" aria-modal="true" aria-labelledby="edit-employee-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <h2 id="edit-employee-title" className="text-lg font-bold">Editar empleado</h2>
             <label className="mt-5 block text-xs font-semibold text-slate-500">Nombre<input required maxLength={100} value={editForm.name} onChange={(event) => setEditForm({ ...editForm, name: event.target.value })} className={fieldClass} /></label>
             <label className="mt-3 block text-xs font-semibold text-slate-500">Correo<input required type="email" maxLength={150} value={editForm.email} onChange={(event) => setEditForm({ ...editForm, email: event.target.value })} className={fieldClass} /></label>
             <label className="mt-3 block text-xs font-semibold text-slate-500">Usuario<input required maxLength={50} value={editForm.userName} onChange={(event) => setEditForm({ ...editForm, userName: event.target.value })} className={fieldClass} /></label>
+            <EmployeeLaborFields form={editForm} setForm={setEditForm} cargos={cargos} inputClass={fieldClass} labelClass="mt-3 block text-xs font-semibold text-slate-500" />
             <label className="mt-3 block text-xs font-semibold text-slate-500">Nueva contraseña (opcional)<input type="password" minLength={6} maxLength={100} autoComplete="new-password" placeholder="Dejala vacía para no cambiarla" value={editForm.password} onChange={(event) => setEditForm({ ...editForm, password: event.target.value })} className={fieldClass} /></label>
             <div className="mt-5 flex justify-end gap-3">
               <button type="button" disabled={busy} onClick={() => setEditingEmployee(null)} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50">Cancelar</button>
