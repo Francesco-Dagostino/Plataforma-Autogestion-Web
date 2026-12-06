@@ -5,6 +5,7 @@ export const SORT_LABELS = {
   Pendiente: 'Pendientes primero',
   Aprobada: 'Aprobadas primero',
   Desaprobada: 'Rechazadas primero',
+  Incompleta: 'Incompletas primero',
 }
 
 export function sortByStatus(items, mode) {

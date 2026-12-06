@@ -55,6 +55,7 @@ export function HomePage() {
     })
     .reduce((total, item) => total + Number(item.hoursWorked ?? 0), 0)
   const pendingCount = workdays.filter((item) => item.estado === 'Pendiente').length
+  const incompleteCount = workdays.filter((item) => item.estado === 'Incompleta').length
 
   return (
     <main className="min-h-screen bg-slate-100 text-slate-900 lg:flex">
@@ -70,8 +71,14 @@ export function HomePage() {
               <h2 className="text-2xl font-bold">Resumen</h2>
               <p className="mt-1 text-slate-500">Un vistazo a tus horas y jornadas.</p>
             </div>
-            <Link to="/mis-horas" className="rounded-xl bg-primary-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-primary-700">+ Registrar horas</Link>
+            <Link to="/mis-horas" className="rounded-xl bg-primary-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-primary-700">Mis horas</Link>
           </div>
+
+          {incompleteCount > 0 && (
+            <p role="status" className="mb-5 rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-800">
+              Tenés {incompleteCount === 1 ? 'una jornada incompleta' : `${incompleteCount} jornadas incompletas`} (falta fichar la salida). <Link to="/mis-horas" className="font-semibold underline">Completala</Link> para que se pueda aprobar y liquidar.
+            </p>
+          )}
 
           <div className="grid gap-5 md:grid-cols-3">
             <Card>
@@ -96,7 +103,7 @@ export function HomePage() {
           <Card className="mt-5 flex flex-wrap items-center justify-between gap-4">
             <div>
               <h3 className="font-bold">¿Querés revisar o cargar tus jornadas?</h3>
-              <p className="mt-1 text-sm text-slate-500">En Mis horas encontrás la gráfica, el historial y el formulario de carga.</p>
+              <p className="mt-1 text-sm text-slate-500">En Mis horas encontrás la gráfica, el historial y la solicitud de corrección si te olvidaste de fichar.</p>
             </div>
             <Link to="/mis-horas" className="rounded-xl border border-primary-700 px-4 py-2.5 text-sm font-semibold text-primary-700 transition hover:bg-primary-50">Ir a Mis horas</Link>
           </Card>

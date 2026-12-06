@@ -2,6 +2,10 @@ import { apiClient } from '../../services/apiClient'
 
 export function getPendingWorkdays() { return apiClient('/Workday/PendientesDeAprobacion') }
 export function getResolvedWorkdays() { return apiClient('/Workday/Historial') }
+// Jornadas fichadas con QR a las que les falta la salida: no se aprueban, el Admin solo las puede rechazar.
+export function getIncompleteWorkdays() { return apiClient('/Workday/Incompletas') }
+// QR vigente del fichador: { url, expiraEn }.
+export function getFichajeQr() { return apiClient('/Fichaje/qr') }
 export function approveWorkday(id) { return apiClient(`/Workday/aprobar/${id}`, { method: 'PUT' }) }
 export function rejectWorkday(id, motivoRechazo) { return apiClient(`/Workday/rechazar/${id}`, { method: 'PUT', body: JSON.stringify({ motivoRechazo }) }) }
 export function getCompanyUsers() { return apiClient('/User/Mi%20Empresa') }

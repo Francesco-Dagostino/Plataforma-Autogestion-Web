@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Sidebar } from '../components/layout/Sidebar'
+import { adminNavigation } from '../components/layout/adminNavigation'
 import { NotificationBell } from '../components/NotificationBell'
 import { CargosPanel } from '../components/admin/CargosPanel'
 import { ConceptosPanel } from '../components/admin/ConceptosPanel'
@@ -11,7 +12,7 @@ import { paginate } from '../features/pagination/paginate'
 import { sortByStatus } from '../features/pagination/sortByStatus'
 import { StatisticsPanel } from '../components/admin/StatisticsPanel'
 import { useToast } from '../context/ToastContext'
-import { formatWorkdayDate } from '../features/workdays/workdayDate'
+import { formatArgentinaTime, formatWorkdayDate } from '../features/workdays/workdayDate'
 import {
   approveWorkday,
   closeLiquidationMonth,
@@ -25,6 +26,7 @@ import {
   getMyCompany,
   getMonthlyClosure,
   getSacClosure,
+  getIncompleteWorkdays,
   getPendingWorkdays,
   getResolvedWorkdays,
   rejectWorkday,
@@ -52,6 +54,19 @@ const historyDate = (value) => formatWorkdayDate(value, { weekday: 'short', day:
 const statusStyles = {
   Aprobada: 'bg-emerald-100 text-emerald-700',
   Desaprobada: 'bg-red-100 text-red-700',
+}
+
+// Entrada y salida fichadas con QR (hora de Argentina); las cargas manuales no tienen horario.
+const scheduleLabel = (item) => (item.horaEntrada ? `${formatArgentinaTime(item.horaEntrada)} a ${item.horaSalida ? formatArgentinaTime(item.horaSalida) : '...'}` : '—')
+
+// Origen de la jornada y, si hay, el motivo de la corrección que escribió el empleado.
+function OriginCell({ item }) {
+  return (
+    <>
+      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${item.origen === 'Qr' ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-600'}`}>{item.origen === 'Qr' ? 'Fichaje QR' : 'Carga manual'}</span>
+      {item.motivoCorreccion && <p className="mt-1 max-w-xs text-xs text-slate-500">Motivo: {item.motivoCorreccion}</p>}
+    </>
+  )
 }
 
 // Convierte los campos del formulario al formato que espera la API (número y vacíos como null).
@@ -95,21 +110,11 @@ const sections = {
   miEmpresa: { label: 'Mi empresa', title: 'Datos de la empresa' },
 }
 
-const adminNavigation = [
-  { label: 'Aprobaciones', icon: 'home', path: '/admin' },
-  { label: 'Empleados', icon: 'clock', path: '/admin/empleados' },
-  { label: 'Liquidaciones', icon: 'receipt', path: '/admin/liquidaciones' },
-  { label: 'Licencias', icon: 'calendar', path: '/admin/licencias' },
-  { label: 'Estadísticas', icon: 'chart', path: '/admin/estadisticas' },
-  { label: 'Cargos', icon: 'briefcase', path: '/admin/cargos' },
-  { label: 'Conceptos', icon: 'receipt', path: '/admin/conceptos' },
-  { label: 'Mi empresa', icon: 'building', path: '/admin/mi-empresa' },
-]
-
 export function AdminDashboardPage({ section = 'aprobaciones' }) {
   const current = sections[section] ?? sections.aprobaciones
   const [pending, setPending] = useState([])
   const [resolved, setResolved] = useState([])
+  const [incomplete, setIncomplete] = useState([])
   const [historyPage, setHistoryPage] = useState(1)
   const [historySort, setHistorySort] = useState('recientes')
   const [dailyLimit, setDailyLimit] = useState('')
@@ -140,9 +145,10 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
     setLoadingData(true)
     try {
       if (section === 'aprobaciones') {
-        const [pendingWorkdays, resolvedWorkdays] = await Promise.all([getPendingWorkdays(), getResolvedWorkdays()])
+        const [pendingWorkdays, resolvedWorkdays, incompleteWorkdays] = await Promise.all([getPendingWorkdays(), getResolvedWorkdays(), getIncompleteWorkdays()])
         setPending(pendingWorkdays ?? [])
         setResolved(resolvedWorkdays ?? [])
+        setIncomplete(incompleteWorkdays ?? [])
       }
       if (section === 'empleados') {
         const [users, availableCargos] = await Promise.all([getCompanyUsers(), getCargos()])
@@ -234,6 +240,7 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
     try {
       await rejectWorkday(rejecting.id, motivoRechazo.trim())
       setPending((items) => items.filter((item) => item.id !== rejecting.id))
+      setIncomplete((items) => items.filter((item) => item.id !== rejecting.id))
       getResolvedWorkdays().then((items) => setResolved(items ?? [])).catch(() => {})
       toast.success(`Jornada de ${rejecting.userName} rechazada.`)
       closeRejectModal()
@@ -399,10 +406,22 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
                 <h2 className="text-2xl font-bold">Monitor de aprobación</h2>
                 <p className="text-sm text-slate-500">Jornadas pendientes de validación de tus empleados</p>
                 <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-sm"><thead className="border-b text-xs text-slate-500"><tr><th className="pb-3 font-medium">Empleado</th><th className="pb-3 font-medium">Fecha</th><th className="pb-3 font-medium">Horas</th><th className="pb-3 text-right font-medium">Acciones</th></tr></thead>
-                  <tbody>{pending.length ? pending.map((workday) => <tr key={workday.id} className="border-b border-slate-100"><td className="py-3">{workday.userName}</td><td>{date(workday.dateEntry)}</td><td>{workday.hoursWorked} h</td><td className="text-right"><button disabled={busy} onClick={() => approve(workday)} className="mr-2 rounded-lg bg-primary-600 px-3 py-2 text-xs text-white disabled:opacity-50">Aprobar</button><button disabled={busy} onClick={() => setRejecting(workday)} className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 disabled:opacity-50">Rechazar</button></td></tr>) : <tr><td colSpan={4} className="py-6 text-center text-slate-400">No hay jornadas pendientes.</td></tr>}</tbody>
+                <table className="w-full text-left text-sm"><thead className="border-b text-xs text-slate-500"><tr><th className="pb-3 font-medium">Empleado</th><th className="pb-3 font-medium">Fecha</th><th className="pb-3 font-medium">Horas</th><th className="pb-3 font-medium">Entrada y salida</th><th className="pb-3 font-medium">Origen</th><th className="pb-3 text-right font-medium">Acciones</th></tr></thead>
+                  <tbody>{pending.length ? pending.map((workday) => <tr key={workday.id} className="border-b border-slate-100"><td className="py-3">{workday.userName}</td><td>{date(workday.dateEntry)}</td><td>{workday.hoursWorked} h</td><td className="text-slate-600">{scheduleLabel(workday)}</td><td className="py-3"><OriginCell item={workday} /></td><td className="text-right"><button disabled={busy} onClick={() => approve(workday)} className="mr-2 rounded-lg bg-primary-600 px-3 py-2 text-xs text-white disabled:opacity-50">Aprobar</button><button disabled={busy} onClick={() => setRejecting(workday)} className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 disabled:opacity-50">Rechazar</button></td></tr>) : <tr><td colSpan={6} className="py-6 text-center text-slate-400">No hay jornadas pendientes.</td></tr>}</tbody>
                 </table>
                 </div>
+            </section>
+          )}
+
+          {section === 'aprobaciones' && incomplete.length > 0 && (
+            <section className="mt-5 rounded-2xl border border-orange-200 bg-white p-5">
+              <h2 className="text-lg font-bold">Jornadas incompletas</h2>
+              <p className="text-sm text-slate-500">Fichadas con QR a las que les falta la salida. No se pueden aprobar ni se liquidan: el empleado tiene que completarlas desde Mis jornadas. Si no corresponden, rechazalas. El cierre del mes se frena mientras haya incompletas en el período.</p>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[520px] text-left text-sm"><thead className="border-b text-xs text-slate-500"><tr><th className="pb-3 font-medium">Empleado</th><th className="pb-3 font-medium">Fecha</th><th className="pb-3 font-medium">Entrada</th><th className="pb-3 text-right font-medium">Acciones</th></tr></thead>
+                  <tbody>{incomplete.map((workday) => <tr key={workday.id} className="border-b border-slate-100 last:border-0"><td className="py-3">{workday.userName}</td><td>{historyDate(workday.dateEntry)}</td><td>{formatArgentinaTime(workday.horaEntrada)}</td><td className="text-right"><button disabled={busy} onClick={() => setRejecting(workday)} className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 disabled:opacity-50">Rechazar</button></td></tr>)}</tbody>
+                </table>
+              </div>
             </section>
           )}
 
@@ -416,8 +435,8 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
                 <StatusSortSelect value={historySort} onChange={(mode) => { setHistorySort(mode); setHistoryPage(1) }} options={['recientes', 'Aprobada', 'Desaprobada']} />
               </div>
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[640px] text-left text-sm"><thead className="border-b text-xs text-slate-500"><tr><th className="pb-3 font-medium">Empleado</th><th className="pb-3 font-medium">Fecha</th><th className="pb-3 font-medium">Horas</th><th className="pb-3 font-medium">Estado</th></tr></thead>
-                  <tbody>{loadingData && !resolved.length ? <tr><td colSpan={4} className="py-6 text-center text-slate-400">Cargando historial...</td></tr> : resolved.length ? resolvedPaged.items.map((item) => <tr key={item.id} className="border-b border-slate-100 last:border-0"><td className="py-4">{item.userName}</td><td className="py-4 font-medium">{historyDate(item.dateEntry)}</td><td className="py-4 font-semibold">{item.hoursWorked} h</td><td className="py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[item.estado] ?? 'bg-slate-100 text-slate-600'}`}>{item.estado}</span>{item.estado === 'Desaprobada' && item.motivoRechazo && <p className="mt-1 max-w-xs text-xs text-slate-500">Motivo: {item.motivoRechazo}</p>}</td></tr>) : <tr><td colSpan={4} className="py-6 text-center text-slate-400">Todavía no hay jornadas aprobadas o rechazadas.</td></tr>}</tbody>
+                <table className="w-full min-w-[820px] text-left text-sm"><thead className="border-b text-xs text-slate-500"><tr><th className="pb-3 font-medium">Empleado</th><th className="pb-3 font-medium">Fecha</th><th className="pb-3 font-medium">Horas</th><th className="pb-3 font-medium">Entrada y salida</th><th className="pb-3 font-medium">Origen</th><th className="pb-3 font-medium">Estado</th></tr></thead>
+                  <tbody>{loadingData && !resolved.length ? <tr><td colSpan={6} className="py-6 text-center text-slate-400">Cargando historial...</td></tr> : resolved.length ? resolvedPaged.items.map((item) => <tr key={item.id} className="border-b border-slate-100 last:border-0"><td className="py-4">{item.userName}</td><td className="py-4 font-medium">{historyDate(item.dateEntry)}</td><td className="py-4 font-semibold">{item.hoursWorked} h</td><td className="py-4 text-slate-600">{scheduleLabel(item)}</td><td className="py-4"><OriginCell item={item} /></td><td className="py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[item.estado] ?? 'bg-slate-100 text-slate-600'}`}>{item.estado}</span>{item.estado === 'Desaprobada' && item.motivoRechazo && <p className="mt-1 max-w-xs text-xs text-slate-500">Motivo: {item.motivoRechazo}</p>}</td></tr>) : <tr><td colSpan={6} className="py-6 text-center text-slate-400">Todavía no hay jornadas aprobadas o rechazadas.</td></tr>}</tbody>
                 </table>
               </div>
               <Pagination paged={resolvedPaged} onChange={setHistoryPage} label="Paginación del historial de jornadas" />
@@ -547,7 +566,7 @@ export function AdminDashboardPage({ section = 'aprobaciones' }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form onSubmit={reject} role="dialog" aria-modal="true" aria-labelledby="reject-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
             <h2 id="reject-title" className="text-lg font-bold">Rechazar jornada</h2>
-            <p className="mt-1 text-sm text-slate-500">{rejecting.userName} · {date(rejecting.dateEntry)} · {rejecting.hoursWorked} h</p>
+            <p className="mt-1 text-sm text-slate-500">{rejecting.userName} · {date(rejecting.dateEntry)} · {rejecting.estado === 'Incompleta' ? `Entrada ${formatArgentinaTime(rejecting.horaEntrada)} · sin salida` : `${rejecting.hoursWorked} h`}</p>
             <label className="mt-5 block text-xs font-semibold text-slate-500">Motivo del rechazo
               <textarea required autoFocus minLength={3} maxLength={250} rows={4} value={motivoRechazo} onChange={(event) => setMotivoRechazo(event.target.value)} placeholder="Explicá por qué se rechaza esta jornada" className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm normal-case font-normal text-slate-900 outline-none focus:border-primary-600 focus:ring-2 focus:ring-primary-100" />
             </label>

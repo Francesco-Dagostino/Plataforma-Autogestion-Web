@@ -1,14 +1,16 @@
 import { AuthLayout } from '../components/layout/AuthLayout'
 import { Logo } from '../components/Logo'
 import { useEffect, useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useLocation, useNavigate, Link } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import { login, mfaSetup, mfaVerify } from '../features/auth/authService'
-import { getHomePathForRole } from '../features/auth/authStorage'
+import { getPostLoginPath } from '../features/auth/authStorage'
 import { useToast } from '../context/ToastContext'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  // Pantalla a la que volver después de ingresar (ProtectedRoute la deja en el estado de la navegación).
+  const from = useLocation().state?.from
   const [form, setForm] = useState({ userName: '', password: '' })
   const { toast } = useToast()
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -49,7 +51,7 @@ export function LoginPage() {
         return
       }
 
-      navigate(getHomePathForRole(result.role), { replace: true })
+      navigate(getPostLoginPath(result.role, from), { replace: true })
     } catch (requestError) {
       toast.error(requestError.message)
     } finally {
@@ -79,7 +81,7 @@ export function LoginPage() {
     try {
       setIsSubmitting(true)
       const role = await mfaVerify(mfa.tempToken, mfaCode)
-      navigate(getHomePathForRole(role), { replace: true })
+      navigate(getPostLoginPath(role, from), { replace: true })
     } catch (requestError) {
       toast.error(requestError.message)
       setMfaCode('')

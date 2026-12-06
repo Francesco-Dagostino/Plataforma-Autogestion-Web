@@ -42,6 +42,12 @@ export function hasValidSession() {
   return Boolean(payload?.exp && payload.exp * 1000 > Date.now())
 }
 
+// Después del login: si el empleado venía de escanear el QR vuelve a /fichar con los mismos parámetros; si no, a su inicio.
+export function getPostLoginPath(role, from) {
+  if (role === 'Empleado' && typeof from === 'string' && /^\/fichar(\?|$)/.test(from)) return from
+  return getHomePathForRole(role)
+}
+
 export function getHomePathForRole(role = getUserRole()) {
   if (role === 'Admin' && isHistoryOnlyAdmin()) return '/admin/historial'
   const paths = {

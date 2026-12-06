@@ -7,14 +7,23 @@ import { paginate } from '../features/pagination/paginate'
 import { sortByStatus } from '../features/pagination/sortByStatus'
 import { useToast } from '../context/ToastContext'
 import { getCurrentUser } from '../features/auth/authService'
-import { createWorkday, getDailyLimit, getMyWorkdays, updateWorkday } from '../features/workdays/workdayService'
-import { formatWorkdayDate, getArgentinaToday, getWorkdayDate, getWorkdayDateString } from '../features/workdays/workdayDate'
+import { completeWorkday, createWorkday, getDailyLimit, getMyWorkdays, updateWorkday } from '../features/workdays/workdayService'
+import { formatArgentinaTime, formatWorkdayDate, getArgentinaToday, getWorkdayDate, getWorkdayDateString } from '../features/workdays/workdayDate'
 
 const weekDays = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
 const statusStyles = {
   Pendiente: 'bg-amber-100 text-amber-700',
   Aprobada: 'bg-emerald-100 text-emerald-700',
   Desaprobada: 'bg-red-100 text-red-700',
+  Incompleta: 'bg-orange-100 text-orange-700',
+}
+
+const emptyForm = () => ({ hoursWorked: 8, dateEntry: getArgentinaToday(), motivoCorreccion: '' })
+
+// Entrada y salida fichadas con QR (hora de Argentina); las cargas manuales no tienen horario.
+function scheduleLabel(item) {
+  if (!item.horaEntrada) return '—'
+  return `${formatArgentinaTime(item.horaEntrada)} a ${item.horaSalida ? formatArgentinaTime(item.horaSalida) : '...'}`
 }
 
 function formatDate(value) {
@@ -38,6 +47,7 @@ function WorkdayChart({ workdays }) {
   const weekly = Array.from({ length: 7 }, (_, index) => ({ label: weekDays[index], approved: 0, pending: 0, rejected: 0 }))
 
   workdays.forEach((workday) => {
+    if (workday.estado === 'Incompleta') return
     const date = getWorkdayDate(workday.dateEntry)
     if (date < monday || date >= sunday) return
     const index = (date.getUTCDay() + 6) % 7
@@ -54,6 +64,7 @@ function WorkdayChart({ workdays }) {
   }))
 
   workdays.forEach((workday) => {
+    if (workday.estado === 'Incompleta') return
     const date = getWorkdayDate(workday.dateEntry)
     if (date.getUTCFullYear() !== today.getUTCFullYear() || date.getUTCMonth() !== today.getUTCMonth()) return
     const index = Math.floor((date.getUTCDate() - 1) / 7)
@@ -112,7 +123,9 @@ export function MyWorkdaysPage() {
   const [historySort, setHistorySort] = useState('recientes')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingId, setEditingId] = useState(null)
-  const [formData, setFormData] = useState({ hoursWorked: 8, dateEntry: getArgentinaToday() })
+  const [formData, setFormData] = useState(emptyForm)
+  const [completing, setCompleting] = useState(null)
+  const [completeForm, setCompleteForm] = useState({ horaSalida: '', motivoCorreccion: '' })
   const [submitting, setSubmitting] = useState(false)
   const [loading, setLoading] = useState(true)
   const { toast } = useToast()
@@ -138,13 +151,13 @@ export function MyWorkdaysPage() {
 
   function openCreate() {
     setEditingId(null)
-    setFormData({ hoursWorked: 8, dateEntry: getArgentinaToday() })
+    setFormData(emptyForm())
     setIsModalOpen(true)
   }
 
   function openEdit(item) {
     setEditingId(item.id)
-    setFormData({ hoursWorked: item.hoursWorked, dateEntry: getWorkdayDateString(item.dateEntry) })
+    setFormData({ hoursWorked: item.hoursWorked, dateEntry: getWorkdayDateString(item.dateEntry), motivoCorreccion: item.motivoCorreccion ?? '' })
     setIsModalOpen(true)
   }
 
@@ -156,8 +169,8 @@ export function MyWorkdaysPage() {
       else await createWorkday(formData)
       setIsModalOpen(false)
       setEditingId(null)
-      setFormData({ hoursWorked: 8, dateEntry: getArgentinaToday() })
-      toast.success(editingId ? 'Jornada actualizada.' : 'Jornada registrada y enviada para aprobación.')
+      setFormData(emptyForm())
+      toast.success(editingId ? 'Solicitud actualizada.' : 'Corrección enviada para aprobación.')
       setHistoryPage(1)
       await loadData()
     } catch (submitError) {
@@ -166,6 +179,28 @@ export function MyWorkdaysPage() {
       setSubmitting(false)
     }
   }
+
+  function openComplete(item) {
+    setCompleting(item)
+    setCompleteForm({ horaSalida: '', motivoCorreccion: '' })
+  }
+
+  async function handleComplete(event) {
+    event.preventDefault()
+    setSubmitting(true)
+    try {
+      await completeWorkday(completing.id, completeForm)
+      setCompleting(null)
+      toast.success('Jornada completada y enviada para aprobación.')
+      await loadData()
+    } catch (submitError) {
+      toast.error(submitError.message || 'No se pudo completar la jornada.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const incompleteCount = workdays.filter((item) => item.estado === 'Incompleta').length
 
   return (
     <main className="min-h-screen bg-slate-100 text-slate-900 lg:flex">
@@ -178,27 +213,45 @@ export function MyWorkdaysPage() {
 
         <div className="mx-auto max-w-7xl p-5 sm:p-8">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-            <div><h2 className="text-2xl font-bold">Horas registradas</h2><p className="mt-1 text-slate-500">Consultá tu actividad y el estado de cada jornada.</p></div>
+            <div><h2 className="text-2xl font-bold">Horas registradas</h2><p className="mt-1 text-slate-500">Tus horas se registran fichando con el QR del local. Si te olvidaste de fichar, podés pedir una corrección.</p></div>
             <div className="flex gap-2">
               <button onClick={loadData} disabled={loading} className="rounded-xl border border-slate-300 px-4 py-3 text-sm font-medium text-slate-700 hover:bg-white disabled:opacity-50">{loading ? 'Actualizando...' : 'Actualizar'}</button>
-              <button onClick={openCreate} className="rounded-xl bg-primary-600 px-5 py-3 text-sm font-semibold text-white hover:bg-primary-700">+ Registrar horas</button>
+              <button onClick={openCreate} className="rounded-xl bg-primary-600 px-5 py-3 text-sm font-semibold text-white hover:bg-primary-700">+ Solicitar corrección</button>
             </div>
           </div>
+
+          {incompleteCount > 0 && (
+            <p role="status" className="mb-5 rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-800">
+              Tenés {incompleteCount === 1 ? 'una jornada incompleta' : `${incompleteCount} jornadas incompletas`}: te falta fichar la salida. Completala con la hora de salida y un motivo para que tu administrador pueda aprobarla. No se liquida hasta entonces.
+            </p>
+          )}
 
           <WorkdayChart workdays={workdays} />
 
           <Card className="mt-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h2 className="text-lg font-bold">Historial de jornadas</h2><p className="text-sm text-slate-500">Tus horas y su estado de aprobación.</p></div>
-              <StatusSortSelect value={historySort} onChange={(mode) => { setHistorySort(mode); setHistoryPage(1) }} options={['recientes', 'Pendiente', 'Aprobada', 'Desaprobada']} />
+              <StatusSortSelect value={historySort} onChange={(mode) => { setHistorySort(mode); setHistoryPage(1) }} options={['recientes', 'Incompleta', 'Pendiente', 'Aprobada', 'Desaprobada']} />
             </div>
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[520px] text-left text-sm">
-                <thead className="border-b border-slate-200 text-xs text-slate-500"><tr><th className="pb-3 font-medium">Fecha</th><th className="pb-3 font-medium">Horas</th><th className="pb-3 font-medium">Estado</th><th className="pb-3"></th></tr></thead>
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs text-slate-500"><tr><th className="pb-3 font-medium">Fecha</th><th className="pb-3 font-medium">Horas</th><th className="pb-3 font-medium">Entrada y salida</th><th className="pb-3 font-medium">Origen</th><th className="pb-3 font-medium">Estado</th><th className="pb-3"></th></tr></thead>
                 <tbody>
-                  {loading ? <tr><td colSpan={4} className="py-6 text-center text-slate-400">Cargando jornadas...</td></tr>
-                    : workdays.length === 0 ? <tr><td colSpan={4} className="py-6 text-center text-slate-400">Todavía no registraste jornadas.</td></tr>
-                      : workdaysPaged.items.map((item) => <tr key={item.id} className="border-b border-slate-100 last:border-0"><td className="py-4 font-medium">{formatDate(item.dateEntry)}</td><td className="py-4 font-semibold">{item.hoursWorked} h</td><td className="py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[item.estado] ?? 'bg-slate-100 text-slate-600'}`}>{item.estado}</span>{item.estado === 'Desaprobada' && item.motivoRechazo && <p className="mt-1 max-w-xs text-xs text-slate-500">Motivo: {item.motivoRechazo}</p>}</td><td className="py-4 text-right">{item.estado === 'Pendiente' && <button type="button" onClick={() => openEdit(item)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Editar</button>}</td></tr>)}
+                  {loading ? <tr><td colSpan={6} className="py-6 text-center text-slate-400">Cargando jornadas...</td></tr>
+                    : workdays.length === 0 ? <tr><td colSpan={6} className="py-6 text-center text-slate-400">Todavía no registraste jornadas.</td></tr>
+                      : workdaysPaged.items.map((item) => (
+                        <tr key={item.id} className="border-b border-slate-100 last:border-0">
+                          <td className="py-4 font-medium">{formatDate(item.dateEntry)}</td>
+                          <td className="py-4 font-semibold">{item.estado === 'Incompleta' ? '—' : `${item.hoursWorked} h`}</td>
+                          <td className="py-4 text-slate-600">{scheduleLabel(item)}</td>
+                          <td className="py-4 text-slate-600">{item.origen === 'Qr' ? 'Fichaje QR' : 'Manual'}{item.motivoCorreccion && <p className="mt-1 max-w-xs text-xs text-slate-500">Motivo: {item.motivoCorreccion}</p>}</td>
+                          <td className="py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[item.estado] ?? 'bg-slate-100 text-slate-600'}`}>{item.estado}</span>{item.estado === 'Desaprobada' && item.motivoRechazo && <p className="mt-1 max-w-xs text-xs text-slate-500">Motivo: {item.motivoRechazo}</p>}{item.estado === 'Incompleta' && <p className="mt-1 max-w-xs text-xs text-slate-500">Falta la hora de salida.</p>}</td>
+                          <td className="py-4 text-right">
+                            {item.estado === 'Pendiente' && item.origen !== 'Qr' && <button type="button" onClick={() => openEdit(item)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Editar</button>}
+                            {item.estado === 'Incompleta' && <button type="button" onClick={() => openComplete(item)} className="rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700">Completar</button>}
+                          </td>
+                        </tr>
+                      ))}
                 </tbody>
               </table>
             </div>
@@ -210,11 +263,25 @@ export function MyWorkdaysPage() {
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-bold">{editingId ? 'Editar jornada' : 'Registrar horas trabajadas'}</h2><p className="mt-1 text-sm text-slate-500">{editingId ? 'Podés modificarla mientras esté pendiente de aprobación.' : 'La jornada quedará pendiente de aprobación.'}</p>
+            <h2 className="text-lg font-bold">{editingId ? 'Editar solicitud de corrección' : 'Solicitar corrección de horas'}</h2><p className="mt-1 text-sm text-slate-500">{editingId ? 'Podés modificarla mientras esté pendiente de aprobación.' : 'Usalo si no pudiste fichar. Tu administrador revisa la solicitud y el motivo antes de aprobarla.'}</p>
             <form onSubmit={handleRegister} className="mt-5 space-y-4">
               <label className="block text-xs font-semibold text-slate-500">Fecha de jornada<input type="date" required value={formData.dateEntry} onChange={(event) => setFormData({ ...formData, dateEntry: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm" /></label>
               <label className="block text-xs font-semibold text-slate-500">Horas trabajadas{dailyLimit ? ` (máx. ${String(dailyLimit).replace('.', ',')} h por día)` : ''}<input type="number" step="0.5" min="0.5" max={dailyLimit ?? 24} required value={formData.hoursWorked} onChange={(event) => setFormData({ ...formData, hoursWorked: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm" /></label>
-              <div className="flex justify-end gap-3 pt-2"><button type="button" onClick={() => { setIsModalOpen(false); setEditingId(null) }} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancelar</button><button type="submit" disabled={submitting} className="rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{submitting ? 'Guardando...' : editingId ? 'Guardar cambios' : 'Guardar jornada'}</button></div>
+              <label className="block text-xs font-semibold text-slate-500">Motivo de la corrección<textarea required minLength={3} maxLength={250} rows={3} value={formData.motivoCorreccion} onChange={(event) => setFormData({ ...formData, motivoCorreccion: event.target.value })} placeholder="Ej.: se cayó el fichador / me olvidé de fichar" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm" /></label>
+              <div className="flex justify-end gap-3 pt-2"><button type="button" onClick={() => { setIsModalOpen(false); setEditingId(null) }} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancelar</button><button type="submit" disabled={submitting} className="rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{submitting ? 'Guardando...' : editingId ? 'Guardar cambios' : 'Enviar solicitud'}</button></div>
+            </form>
+          </div>
+        </div>
+      )}
+      {completing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold">Completar jornada</h2>
+            <p className="mt-1 text-sm text-slate-500">Entraste el {formatDate(completing.dateEntry)} a las {formatArgentinaTime(completing.horaEntrada)}. Indicá a qué hora saliste y por qué no fichaste: tu administrador lo revisa antes de aprobarla.</p>
+            <form onSubmit={handleComplete} className="mt-5 space-y-4">
+              <label className="block text-xs font-semibold text-slate-500">Hora de salida (hora de Argentina)<input type="time" required value={completeForm.horaSalida} onChange={(event) => setCompleteForm({ ...completeForm, horaSalida: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm" /></label>
+              <label className="block text-xs font-semibold text-slate-500">Motivo<textarea required minLength={3} maxLength={250} rows={3} value={completeForm.motivoCorreccion} onChange={(event) => setCompleteForm({ ...completeForm, motivoCorreccion: event.target.value })} placeholder="Ej.: me olvidé de fichar la salida" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm" /></label>
+              <div className="flex justify-end gap-3 pt-2"><button type="button" onClick={() => setCompleting(null)} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancelar</button><button type="submit" disabled={submitting} className="rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{submitting ? 'Guardando...' : 'Enviar'}</button></div>
             </form>
           </div>
         </div>

@@ -34,6 +34,17 @@ export function getWorkdayDate(value) {
   return new Date(`${getWorkdayDateString(value)}T00:00:00Z`)
 }
 
+// Hora de pared argentina (HH:mm) de un instante UTC, ej. la hora de entrada o de salida de una jornada.
+export function formatArgentinaTime(value) {
+  if (!value) return ''
+  return new Intl.DateTimeFormat('es-AR', {
+    timeZone: ARGENTINA_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(value))
+}
+
 export function formatWorkdayDate(value, options = {}) {
   return new Intl.DateTimeFormat('es-AR', {
     timeZone: 'UTC',
